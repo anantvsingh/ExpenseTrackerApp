@@ -1,98 +1,295 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+} from 'react-native';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { addExpense, getExpenses, deleteExpense, Expense } from '@/services/api';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Header } from '@/components/Header';
 
-export default function HomeScreen() {
+
+
+const CATEGORY_EMOJI: Record<string, string> = {
+  'Food & Dining': '🍔',
+  Transport: '🚗',
+  Shopping: '🛒',
+  Entertainment: '📺',
+  'Bills & Utilities': '📄',
+  Health: '💊',
+  Travel: '✈️',
+  Other: '📦',
+};
+
+const timeAgo = (date: string) => {
+  const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
+  const intervals: Record<string, number> = {
+    year: 31536000,
+    month: 2592000,
+    day: 86400,
+    hour: 3600,
+    minute: 60,
+  };
+
+  for (const key in intervals) {
+    const value = Math.floor(seconds / intervals[key]);
+    if (value >= 1) return `${value} ${key}${value > 1 ? 's' : ''} ago`;
+  }
+  return 'Just now';
+};
+
+const AiExpenseTrackerScreen: React.FC = () => {
+  const [input, setInput] = useState('');
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [successExpense, setSuccessExpense] = useState<Expense | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    loadExpenses();
+  }, []);
+
+  const loadExpenses = async () => {
+    try {
+      setRefreshing(true);
+      const data = await getExpenses();
+      setExpenses(data);
+    } catch {
+      Alert.alert('Error', 'Failed to load expenses');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleAddExpense = async () => {
+    if (!input.trim()) return;
+
+    try {
+      setLoading(true);
+      const expense = await addExpense(input);
+
+      setSuccessExpense(expense);
+      setInput('');
+      loadExpenses();
+
+      setTimeout(() => setSuccessExpense(null), 3000);
+    } catch (error: any) {
+      Alert.alert(
+        'Could not parse expense',
+        error?.message || 'Please try again'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDelete = (id: number) => {
+    Alert.alert(
+      'Delete this expense?',
+      'This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const previous = [...expenses];
+
+            try {
+              setDeletingId(id);
+              setExpenses(prev => prev.filter(e => e.id !== id));
+
+              await deleteExpense(id);
+            } catch (error: any) {
+              setExpenses(previous);
+
+              Alert.alert(
+                'Delete failed',
+                error?.message || 'Unable to delete expense'
+              );
+            } finally {
+              setDeletingId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderItem = ({ item }: { item: Expense }) => {
+    const emoji = CATEGORY_EMOJI[item.category] || CATEGORY_EMOJI.Other;
+
+    return (
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Text style={styles.category}>
+            {emoji} {item.category}
+          </Text>
+
+          <View style={styles.rightRow}>
+            <Text style={styles.amount}>₹{item.amount}</Text>
+
+            <TouchableOpacity
+              onPress={() => handleDelete(item.id)}
+              disabled={deletingId === item.id}
+            >
+              {deletingId === item.id ? (
+                <ActivityIndicator size="small" />
+              ) : (
+                <Text style={styles.delete}>🗑️</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <Text style={styles.description}>{item.description}</Text>
+        <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
+      </View>
+    );
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
+    <SafeAreaView style={styles.container}>
+      <Header title="AI Expense Tracker" subtitle={"Add expenses in plain English"}/>
+      <View style={styles.inputRow}>
+        <TextInput
+          placeholder="e.g., Spent 500 on groceries at BigBazaar"
+          value={input}
+          onChangeText={setInput}
+          style={styles.input}
         />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
-
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+        <TouchableOpacity
+          style={[styles.addButton, (!input || loading) && styles.disabled]}
+          disabled={!input || loading}
+          onPress={handleAddExpense}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.addText}>Add</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+      {successExpense && (
+        <View style={styles.successCard}>
+          <Text style={styles.successTitle}>Expense Added ✅</Text>
+          <Text>₹{successExpense.amount}</Text>
+          <Text>{successExpense.category}</Text>
+          <Text>{successExpense.description}</Text>
+          {successExpense.merchant && (
+            <Text>Merchant: {successExpense.merchant}</Text>
+          )}
+        </View>
+      )}
+      <FlatList
+        data={expenses}
+        keyExtractor={item => item.id.toString()}
+        renderItem={renderItem}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={loadExpenses} />
+        }
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            No expenses yet. Add your first one!
+          </Text>
+        }
+      />
+    </SafeAreaView>
   );
-}
+};
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    padding: 16,
+    backgroundColor: '#fff'
+  },
+
+  inputRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    marginBottom: 12
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  input: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 10,
+    padding: 12,
+    marginRight: 8
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  addButton: {
+    backgroundColor: '#000',
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    justifyContent: 'center'
   },
+  disabled: {
+    opacity: 0.5
+  },
+  addText: {
+    color: '#fff',
+    fontWeight: '600'
+  },
+  successCard: {
+    backgroundColor: '#E6F9EE',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 12
+  },
+  successTitle: {
+    fontWeight: '700',
+    marginBottom: 4
+  },
+  card: {
+    backgroundColor: '#fff',
+    padding: 14,
+    borderRadius: 12,
+    marginBottom: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between'
+  },
+  rightRow: {
+    flexDirection: 'row',
+    alignItems: 'center'
+  },
+  category: {
+    fontWeight: '600'
+  },
+  amount: {
+    fontWeight: '700',
+    marginRight: 8
+  },
+  delete: {
+    fontSize: 16
+  },
+  description: {
+    color: '#666',
+    marginTop: 4
+  },
+  time: {
+    color: '#aaa',
+    fontSize: 12,
+    marginTop: 2
+  },
+  empty: {
+    textAlign: 'center',
+    marginTop: 40,
+    color: '#888'
+  }
 });
+
+export default AiExpenseTrackerScreen;
